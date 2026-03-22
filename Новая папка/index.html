@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ты с инфо Мартиши!</title>
+  <style>
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: Arial, sans-serif;
+      background: #ffffff;
+    }
+
+    body { position: relative; }
+
+    .page {
+      width: 100%;
+      height: 100%;
+      position: relative;
+      background: radial-gradient(circle at top, #f8fbff 0%, #ffffff 45%, #f7f7ff 100%);
+    }
+
+    .title {
+      position: fixed;
+      top: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      margin: 0;
+      font-size: 36px;
+      color: #111;
+      z-index: 20;
+      text-align: center;
+      pointer-events: none;
+    }
+
+    .bottom-text {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 28px;
+      color: #111;
+      z-index: 20;
+      text-align: center;
+      pointer-events: none;
+    }
+
+    .kaomoji-btn {
+      position: fixed;
+      top: 18px;
+      right: 18px;
+      border: none;
+      background: white;
+      border-radius: 999px;
+      padding: 10px 14px;
+      font-size: 22px;
+      cursor: pointer;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.12);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+      z-index: 30;
+    }
+
+    .kaomoji-btn:hover {
+      transform: scale(1.08);
+      box-shadow: 0 12px 24px rgba(0,0,0,0.16);
+    }
+
+    .blob {
+      position: absolute;
+      width: 230px;
+      height: 230px;
+      left: 120px;
+      top: 140px;
+      cursor: grab;
+      user-select: none;
+      touch-action: none;
+      transform-origin: center center;
+      will-change: transform, left, top;
+      z-index: 10;
+    }
+
+    .blob:active { cursor: grabbing; }
+
+    .blob img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+      pointer-events: none;
+      user-select: none;
+      -webkit-user-drag: none;
+      filter: drop-shadow(0 16px 24px rgba(0, 0, 0, 0.16));
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <h1 class="title">Ты с инфо Мартиши!</h1>
+    <button class="kaomoji-btn" id="meowBtn">( =①ω①= )</button>
+
+    <div class="blob" id="blob">
+      <img src="1.png" alt="персонаж" draggable="false" />
+    </div>
+
+    <div class="bottom-text">потяни меня! ( &gt; . &lt; )</div>
+  </div>
+
+  <audio id="meowAudio" preload="auto">
+    <source src="meow.mp3" type="audio/mpeg">
+    <source src="meow.ogg" type="audio/ogg">
+  </audio>
+
+  <script>
+    const blob = document.getElementById("blob");
+    const meowBtn = document.getElementById("meowBtn");
+    const meowAudio = document.getElementById("meowAudio");
+
+    const SIZE = 230;
+    const BOUNCE = 0.94;
+    const FRICTION = 0.999;
+    const MIN_Y = 70;
+    const MAX_THROW = 42;
+
+    let x = 120;
+    let y = 140;
+    let vx = 3.8;
+    let vy = 2.9;
+
+    let isDragging = false;
+    let dragOffsetX = 0;
+    let dragOffsetY = 0;
+
+    let lastPointerX = 0;
+    let lastPointerY = 0;
+    let pointerVX = 0;
+    let pointerVY = 0;
+    let lastMoveTime = 0;
+
+    let squishX = 1;
+    let squishY = 1;
+    let rotate = 0;
+    let spin = 0;
+
+    let lastHitSound = 0;
+
+    function clamp(value, min, max) {
+      return Math.max(min, Math.min(max, value));
+    }
+
+    function playMeow(volume = 0.35) {
+      const now = performance.now();
+      if (now - lastHitSound < 120) return;
+      lastHitSound = now;
+
+      try {
+        meowAudio.pause();
+        meowAudio.currentTime = 0;
+        meowAudio.volume = volume;
+        meowAudio.play().catch(() => {});
+      } catch (e) {}
+    }
+
+    function render() {
+      blob.style.left = x + "px";
+      blob.style.top = y + "px";
+      blob.style.transform = `scale(${squishX}, ${squishY}) rotate(${rotate}deg)`;
+    }
+
+    function hitEffect(horizontal, impactSpeed) {
+      const power = clamp(impactSpeed / 22, 0.7, 1.45);
+
+      if (horizontal) {
+        squishX = 0.68;
+        squishY = 1.32 * power;
+      } else {
+        squishX = 1.32 * power;
+        squishY = 0.68;
+      }
+
+      rotate += (Math.random() - 0.5) * 18;
+      spin += (Math.random() - 0.5) * 1.8;
+      playMeow(clamp(impactSpeed / 28, 0.15, 0.45));
+    }
+
+    function updatePhysics() {
+      if (isDragging) return;
+
+      x += vx;
+      y += vy;
+
+      vx *= FRICTION;
+      vy *= FRICTION;
+
+      const maxX = window.innerWidth - SIZE;
+      const maxY = window.innerHeight - SIZE;
+      let hitWall = false;
+
+      if (x <= 0) {
+        const impact = Math.abs(vx);
+        x = 0;
+        vx = Math.abs(vx) * BOUNCE;
+        hitEffect(true, impact);
+        hitWall = true;
+      } else if (x >= maxX) {
+        const impact = Math.abs(vx);
+        x = maxX;
+        vx = -Math.abs(vx) * BOUNCE;
+        hitEffect(true, impact);
+        hitWall = true;
+      }
+
+      if (y <= MIN_Y) {
+        const impact = Math.abs(vy);
+        y = MIN_Y;
+        vy = Math.abs(vy) * BOUNCE;
+        hitEffect(false, impact);
+        hitWall = true;
+      } else if (y >= maxY) {
+        const impact = Math.abs(vy);
+        y = maxY;
+        vy = -Math.abs(vy) * BOUNCE;
+        hitEffect(false, impact);
+        hitWall = true;
+      }
+
+      if (!hitWall) {
+        squishX += (1 - squishX) * 0.16;
+        squishY += (1 - squishY) * 0.16;
+      }
+
+      const speed = Math.sqrt(vx * vx + vy * vy);
+      spin += vx * 0.012;
+      spin *= 0.992;
+      rotate += spin;
+
+      if (speed < 0.08) {
+        vx += (Math.random() - 0.5) * 0.6;
+        vy += (Math.random() - 0.5) * 0.6;
+      }
+
+      render();
+    }
+
+    function loop() {
+      updatePhysics();
+      requestAnimationFrame(loop);
+    }
+
+    blob.addEventListener("pointerdown", (e) => {
+      isDragging = true;
+      dragOffsetX = e.clientX - x;
+      dragOffsetY = e.clientY - y;
+
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+      pointerVX = 0;
+      pointerVY = 0;
+      lastMoveTime = performance.now();
+
+      squishX = 1.12;
+      squishY = 0.88;
+      spin = 0;
+
+      blob.setPointerCapture(e.pointerId);
+      render();
+    });
+
+    blob.addEventListener("pointermove", (e) => {
+      if (!isDragging) return;
+
+      const now = performance.now();
+      const dt = Math.max(1, now - lastMoveTime);
+
+      pointerVX = ((e.clientX - lastPointerX) / dt) * 16;
+      pointerVY = ((e.clientY - lastPointerY) / dt) * 16;
+
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+      lastMoveTime = now;
+
+      x = clamp(e.clientX - dragOffsetX, 0, window.innerWidth - SIZE);
+      y = clamp(e.clientY - dragOffsetY, MIN_Y, window.innerHeight - SIZE);
+
+      const stretchX = 1 + Math.min(Math.abs(pointerVX) / 18, 0.42);
+      const stretchY = 1 + Math.min(Math.abs(pointerVY) / 18, 0.42);
+      const squashX = 1 - Math.min(Math.abs(pointerVY) / 34, 0.24);
+      const squashY = 1 - Math.min(Math.abs(pointerVX) / 34, 0.24);
+
+      squishX = stretchX * squashX;
+      squishY = stretchY * squashY;
+      rotate += pointerVX * 0.22;
+
+      render();
+    });
+
+    function releaseBlob() {
+      if (!isDragging) return;
+      isDragging = false;
+
+      vx = clamp(pointerVX, -MAX_THROW, MAX_THROW);
+      vy = clamp(pointerVY, -MAX_THROW, MAX_THROW);
+      spin = pointerVX * 0.08;
+
+      squishX = 0.82;
+      squishY = 1.18;
+
+      render();
+    }
+
+    blob.addEventListener("pointerup", releaseBlob);
+    blob.addEventListener("pointercancel", releaseBlob);
+    blob.addEventListener("lostpointercapture", releaseBlob);
+
+    meowBtn.addEventListener("click", () => {
+      playMeow(0.5);
+    });
+
+    window.addEventListener("resize", () => {
+      x = clamp(x, 0, window.innerWidth - SIZE);
+      y = clamp(y, MIN_Y, window.innerHeight - SIZE);
+      render();
+    });
+
+    render();
+    loop();
+  </script>
+</body>
+</html>
